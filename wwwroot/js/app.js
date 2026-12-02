@@ -1776,6 +1776,7 @@ const hhmm = (t) => faDigits(t ?? '');
 /** Small badges for a category's rules: opening hours and staff group. */
 const categoryRulesHtml = (c) => `
   ${c.startTime ? `<span class="badge ${c.open === false ? 'debt' : 'wait'}" title="${c.open === false ? 'الان بسته است' : 'الان باز است'}">${ic('clock')}${hhmm(c.startTime)} تا ${hhmm(c.endTime)}${c.open === false ? '، بسته' : ''}</span>` : ''}
+  ${c.expandFrom ? `<span class="badge zero" title="در این بازه در منوی همکاران باز است">${ic('chevron-down')}باز ${hhmm(c.expandFrom)} تا ${hhmm(c.expandUntil)}</span>` : ''}
   ${c.personGroup ? `<span class="badge warn">${ic('users')}فقط ${esc(c.personGroup)}</span>` : ''}
   ${c.paymentCard ? `<span class="badge zero">${ic('card')}${esc(c.paymentCard)}</span>` : ''}`;
 
@@ -1794,6 +1795,7 @@ function renderCategoriesAdmin(card, categories, groups, cards) {
     <div class="card-head"><h2>دسته‌بندی منو</h2>${newButtonHtml('دسته‌ی جدید', 'data-cat-new')}</div>
     <p class="card-intro">
       ساعت کاری: همکاران فقط در همان بازه از دسته درخواست می‌دهند (بدون ساعت، همیشه باز).
+      ساعت باز بودن در منو: فقط تعیین می‌کند دسته در منوی همکاران کِی باز (و بیرون از آن بسته) نمایش داده شود.
       گروه پرسنلی: دسته فقط برای همان گروه نمایش داده می‌شود.
       کارت: بدهی خریدهای دسته جداگانه برای همان کارت حساب می‌شود.
     </p>
@@ -1816,6 +1818,11 @@ function renderCategoriesAdmin(card, categories, groups, cards) {
         <label>از ساعت (اختیاری)<input name="startTime" type="time"></label>
         <label>تا ساعت (اختیاری)<input name="endTime" type="time"></label>
       </div>
+      <div class="form-grid">
+        <label>در منو باز باشد از ساعت (اختیاری)<input name="expandFrom" type="time"></label>
+        <label>تا ساعت (اختیاری)<input name="expandUntil" type="time"></label>
+      </div>
+      <p class="hint">فقط برای نمایش: در این بازه دسته در منوی همکاران باز است و بیرون از آن بسته (همکار باز هم می‌تواند بازش کند). سفارش را محدود نمی‌کند. مثلاً صبحانه ۰۷:۰۰ تا ۱۰:۰۰، تنقلات ۱۵:۰۰ تا ۱۸:۰۰.</p>
       <label>گروه پرسنلی
         <select name="personGroupId">
           <option value="">همه‌ی پرسنل</option>
@@ -1844,6 +1851,8 @@ function renderCategoriesAdmin(card, categories, groups, cards) {
       form.elements.name.value = c.name;
       form.elements.startTime.value = c.startTime ?? '';
       form.elements.endTime.value = c.endTime ?? '';
+      form.elements.expandFrom.value = c.expandFrom ?? '';
+      form.elements.expandUntil.value = c.expandUntil ?? '';
       form.elements.personGroupId.value = c.personGroupId ?? '';
       form.elements.paymentCardId.value = c.paymentCardId ?? '';
     }
@@ -1877,6 +1886,8 @@ function renderCategoriesAdmin(card, categories, groups, cards) {
       name: fd.get('name'),
       startTime: fd.get('startTime') || null,
       endTime: fd.get('endTime') || null,
+      expandFrom: fd.get('expandFrom') || null,
+      expandUntil: fd.get('expandUntil') || null,
       personGroupId: fd.get('personGroupId') ? Number(fd.get('personGroupId')) : null,
       paymentCardId: fd.get('paymentCardId') ? Number(fd.get('paymentCardId')) : null,
     };
@@ -2365,12 +2376,15 @@ async function viewPrices(arg, alive) {
   const minutes = (t) => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
   const deviceMinutes = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
   const skew = ((minutes(serverNow) - deviceMinutes() + 720 + 1440) % 1440) - 720;
-  const isOpen = (c) => {
-    if (!c.startTime) return true;
+  const inWindow = (from, to) => {
     const t = (deviceMinutes() + skew + 1440) % 1440;
-    const [s, e] = [minutes(c.startTime), minutes(c.endTime)];
+    const [s, e] = [minutes(from), minutes(to)];
     return s <= e ? t >= s && t < e : t >= s || t < e;
   };
+  const isOpen = (c) => !c.startTime || inWindow(c.startTime, c.endTime);
+  // The supervisor's "show expanded" hours (display only). Without any, the first category open now starts expanded.
+  const scheduled = menu.some(({ category: c }) => c.expandFrom);
+  const shouldExpand = (c) => !!c.expandFrom && inWindow(c.expandFrom, c.expandUntil);
 
   view.innerHTML = `
     <div class="page-title"><h1>لیست قیمت و درخواست</h1></div>
@@ -2468,9 +2482,22 @@ async function viewPrices(arg, alive) {
   };
   if (items.length) {
     refreshOpenSections();
-    const first = menu.findIndex(({ category: c }) => isOpen(c));
-    toggleSection(first >= 0 ? first : 0, true);
-    const hours = setInterval(() => (alive() ? refreshOpenSections() : clearInterval(hours)), 30000);
+    // Which categories start expanded; while the page stays open, one opens or closes when its hours begin or end
+    // (a category the colleague opened or closed by hand is left alone until then).
+    const expanded = menu.map(({ category: c }) => shouldExpand(c));
+    if (scheduled) expanded.forEach((on, n) => toggleSection(n, on));
+    else {
+      const first = menu.findIndex(({ category: c }) => isOpen(c));
+      toggleSection(first >= 0 ? first : 0, true);
+    }
+    const followSchedule = () => {
+      if (!scheduled) return;
+      menu.forEach(({ category: c }, n) => {
+        const on = shouldExpand(c);
+        if (on !== expanded[n]) { expanded[n] = on; toggleSection(n, on); }
+      });
+    };
+    const hours = setInterval(() => (alive() ? (refreshOpenSections(), followSchedule()) : clearInterval(hours)), 30000);
   }
 
   // Statuses from the previous refresh, so an answer that arrives while the page is open is announced.

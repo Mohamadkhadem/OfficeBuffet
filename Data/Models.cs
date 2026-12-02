@@ -75,6 +75,12 @@ public class MenuCategory
     public TimeOnly? StartTime { get; set; }
     /// <summary>Closing time (exclusive). Earlier than <see cref="StartTime"/> means the window runs past midnight.</summary>
     public TimeOnly? EndTime { get; set; }
+    /// <summary>
+    /// Display only: between these times the category starts expanded in the colleague's menu (e.g. breakfast in the
+    /// morning, snacks in the afternoon); outside them it starts collapsed. Ordering is not affected.
+    /// </summary>
+    public TimeOnly? ExpandFrom { get; set; }
+    public TimeOnly? ExpandUntil { get; set; }
     public int? PersonGroupId { get; set; }
     public PersonGroup? PersonGroup { get; set; }
     /// <summary>The bank card this category's purchases are paid into; debts are shown per card.</summary>

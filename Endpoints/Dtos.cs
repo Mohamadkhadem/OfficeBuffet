@@ -9,7 +9,8 @@ public record CurrencyRequest(string? Currency);
 public record ItemRequest(string Name, int? CategoryId, long Price, bool IsActive = true);
 public record PersonRequest(string Name, string? NationalCode, bool IsActive = true, int? GroupId = null, long? DebtLimit = null);
 /// <param name="StartTime">"07:00"; leave both times empty for a category that is always open.</param>
-public record MenuCategoryRequest(string? Name, string? StartTime, string? EndTime, int? PersonGroupId, int? PaymentCardId = null);
+public record MenuCategoryRequest(string? Name, string? StartTime, string? EndTime, int? PersonGroupId, int? PaymentCardId = null,
+    string? ExpandFrom = null, string? ExpandUntil = null);
 public record PersonGroupRequest(string? Name, long DebtLimit = 0);
 public record MoveRequest(int Direction);
 public record OrderLine(int ItemId, int Quantity);

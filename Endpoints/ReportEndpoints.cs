@@ -130,7 +130,7 @@ public static class ReportEndpoints
             if (other.Count > 0)
                 menu.Add(new
                 {
-                    category = new { id = (int?)null, name = "سایر", startTime = (string?)null, endTime = (string?)null, open = true },
+                    category = new { id = (int?)null, name = "سایر", startTime = (string?)null, endTime = (string?)null, expandFrom = (string?)null, expandUntil = (string?)null, open = true },
                     items = other.Select(i => new { i.Id, i.Name, i.Price }),
                 });
             return new { now = MenuEndpoints.Hhmm(MenuEndpoints.Now()), menu };

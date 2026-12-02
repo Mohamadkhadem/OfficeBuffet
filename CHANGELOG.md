@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [1.7.0] - 2026-12-02
 
+### Added
+- Menu hours per category (display only): the supervisor sets when a category is shown expanded in the colleague's
+  menu, e.g. breakfast in the morning, coffee after it, snacks in the afternoon. Outside its hours it starts
+  collapsed, and while the page stays open categories open and close as their hours begin and end; colleagues can
+  still open any category by hand. Ordering hours are separate and unchanged. Without any menu hours the first
+  category open now starts expanded, as before.
+
 ### Changed
 - A payment the manager records needs a photo of the bank receipt, unless «نقدی» (cash) is chosen; the server
   refuses a non-cash payment without one. The photo is kept with the payment («مشاهده فیش» in the history), the

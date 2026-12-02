@@ -142,6 +142,12 @@ namespace OfficeBuffet.Data.Migrations
                     b.Property<TimeOnly?>("EndTime")
                         .HasColumnType("TEXT");
 
+                    b.Property<TimeOnly?>("ExpandFrom")
+                        .HasColumnType("TEXT");
+
+                    b.Property<TimeOnly?>("ExpandUntil")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT");

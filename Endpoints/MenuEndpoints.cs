@@ -31,6 +31,7 @@ public static class MenuEndpoints
     {
         c.Id, c.Name, c.SortOrder,
         startTime = Hhmm(c.StartTime), endTime = Hhmm(c.EndTime),
+        expandFrom = Hhmm(c.ExpandFrom), expandUntil = Hhmm(c.ExpandUntil),
         c.PersonGroupId, personGroup = c.PersonGroup?.Name,
         c.PaymentCardId, paymentCard = c.PaymentCard?.Title,
         itemCount, open = c.IsOpenAt(Now()),
@@ -106,16 +107,10 @@ public static class MenuEndpoints
         if (name.Length > MaxNameLength) return $"نام دسته حداکثر {MaxNameLength} حرف است.";
         if (await db.MenuCategories.AnyAsync(c => c.Name == name && c.Id != category.Id)) return "دسته‌ای با این نام وجود دارد.";
 
-        var hasStart = !string.IsNullOrWhiteSpace(req.StartTime);
-        var hasEnd = !string.IsNullOrWhiteSpace(req.EndTime);
-        TimeOnly? start = null, end = null;
-        if (hasStart || hasEnd)
-        {
-            if (!hasStart || !hasEnd) return "برای زمان‌بندی، هم ساعت شروع و هم ساعت پایان را وارد کنید (یا هر دو را خالی بگذارید).";
-            if (!TryParseTime(req.StartTime!, out var s) || !TryParseTime(req.EndTime!, out var e)) return "ساعت را به شکل ۰۷:۳۰ وارد کنید.";
-            if (s == e) return "ساعت شروع و پایان نمی‌تواند یکی باشد.";
-            (start, end) = (s, e);
-        }
+        var (start, end, hoursError) = ParseWindow(req.StartTime, req.EndTime, "ساعت سفارش");
+        if (hoursError != null) return hoursError;
+        var (expandFrom, expandUntil, expandError) = ParseWindow(req.ExpandFrom, req.ExpandUntil, "ساعت باز بودن در منو");
+        if (expandError != null) return expandError;
 
         if (req.PersonGroupId is { } groupId && !await db.PersonGroups.AnyAsync(x => x.Id == groupId))
             return "گروه پرسنلی انتخاب‌شده وجود ندارد.";
@@ -125,9 +120,23 @@ public static class MenuEndpoints
         category.Name = name;
         category.StartTime = start;
         category.EndTime = end;
+        category.ExpandFrom = expandFrom;
+        category.ExpandUntil = expandUntil;
         category.PersonGroupId = req.PersonGroupId;
         category.PaymentCardId = req.PaymentCardId;
         return null;
+    }
+
+    /// <summary>Two "HH:mm" times, both or neither; the same time twice is refused.</summary>
+    private static (TimeOnly? Start, TimeOnly? End, string? Error) ParseWindow(string? from, string? to, string what)
+    {
+        var hasStart = !string.IsNullOrWhiteSpace(from);
+        var hasEnd = !string.IsNullOrWhiteSpace(to);
+        if (!hasStart && !hasEnd) return (null, null, null);
+        if (!hasStart || !hasEnd) return (null, null, $"برای {what}، هم ساعت شروع و هم ساعت پایان را وارد کنید (یا هر دو را خالی بگذارید).");
+        if (!TryParseTime(from!, out var s) || !TryParseTime(to!, out var e)) return (null, null, "ساعت را به شکل ۰۷:۳۰ وارد کنید.");
+        if (s == e) return (null, null, $"شروع و پایان {what} نمی‌تواند یکی باشد.");
+        return (s, e, null);
     }
 
     private static void MapGroups(RouteGroupBuilder g)
