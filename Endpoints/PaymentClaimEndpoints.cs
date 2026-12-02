@@ -9,7 +9,7 @@ namespace OfficeBuffet.Endpoints;
 /// <summary>
 /// Employees report a payment with a photo of the bank receipt; the manager looks at the photo and approves it
 /// (it becomes a <see cref="Payment"/> and the debt goes down) or rejects it with a reason. Payments the manager
-/// records directly (AdminEndpoints) need no receipt and count at once.
+/// records directly (AdminEndpoints) count at once; they carry a receipt photo too unless marked as cash.
 /// </summary>
 public static class PaymentClaimEndpoints
 {
@@ -57,33 +57,16 @@ public static class PaymentClaimEndpoints
         {
             var rial = await Currency.IsRial(db);
             var personId = AuthEndpoints.EmployeePersonId(ctx.User)!.Value;
-            if (!ctx.Request.HasFormContentType) return ApiErrors.Bad("عکس فیش و مبلغ را بفرستید.");
-            if (ctx.Request.ContentLength > MaxUploadBytes) return ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است.");
-            IFormCollection form;
-            try { form = await ctx.Request.ReadFormAsync(); }
-            catch (Exception e) when (e is InvalidDataException or BadHttpRequestException or IOException)
-            {
-                return ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است.");
-            }
-            var file = form.Files.GetFile("receipt");
-            if (file == null || file.Length == 0) return ApiErrors.Bad("عکس فیش واریزی را پیوست کنید.");
-            if (form.Files.Count > 1) return ApiErrors.Bad("فقط یک عکس فیش بفرستید.");
-            if (file.Length > ReceiptStore.MaxBytes) return ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است.");
+            var (photo, photoError) = await ReadReceiptForm(ctx, db);
+            if (photoError != null) return photoError;
+            var form = photo!.Form;
             if (!long.TryParse(form["amount"], NumberStyles.None, CultureInfo.InvariantCulture, out var amount) || amount <= 0 || amount > MaxAmount)
                 return ApiErrors.Bad("مبلغ واریزی را درست وارد کنید.");
             int? cardId = int.TryParse(form["cardId"], NumberStyles.None, CultureInfo.InvariantCulture, out var c) ? c : null;
             if (cardId != null && !await db.PaymentCards.AnyAsync(x => x.Id == cardId)) return ApiErrors.Bad("کارت انتخاب‌شده وجود ندارد.");
             if (await db.PaymentClaims.CountAsync(x => x.PersonId == personId && x.Status == ClaimStatus.Pending) >= MaxPendingPerPerson)
                 return ApiErrors.Bad($"شما {MaxPendingPerPerson} پرداخت در انتظار بررسی دارید؛ صبر کنید تا بررسی شوند.");
-
-            await using var data = file.OpenReadStream();
-            var (bytes, ext, type, error) = await ReceiptStore.Read(data);
-            if (error != null) return ApiErrors.Bad(error);
-            // The same photo can't pay off a debt twice (a rejected one may be sent again, e.g. with the right amount).
-            var sha = ReceiptStore.Hash(bytes!);
-            if (await db.PaymentClaims.AnyAsync(x => x.ReceiptSha256 == sha && (x.Status == ClaimStatus.Pending || x.Status == ClaimStatus.Approved)))
-                return ApiErrors.Conflict("این عکس فیش قبلاً ثبت شده است؛ برای هر واریز عکس فیش همان واریز را بفرستید.");
-            var saved = await store.Save(bytes!, ext!, type!);
+            var saved = await store.Save(photo.Bytes, photo.Ext, photo.Type);
 
             var claim = new PaymentClaim
             {
@@ -340,7 +323,39 @@ public static class PaymentClaimEndpoints
     }
 
     private const int LookalikeDays = 7;
-    private const long MaxUploadBytes = ReceiptStore.MaxBytes + 64 * 1024;
+    internal const long MaxUploadBytes = ReceiptStore.MaxBytes + 64 * 1024;
+
+    /// <summary>A checked receipt photo from a multipart request (field "receipt"), not saved yet, with the other fields.</summary>
+    internal record ReceiptPhoto(IFormCollection Form, byte[] Bytes, string Ext, string Type);
+
+    /// <summary>
+    /// Reads the form and its one receipt photo: size, a real image, and not a photo already behind a pending or
+    /// approved payment. Used by the colleague's receipt and by the manager's recorded payment.
+    /// </summary>
+    internal static async Task<(ReceiptPhoto? Photo, IResult? Error)> ReadReceiptForm(HttpContext ctx, AppDb db)
+    {
+        if (!ctx.Request.HasFormContentType) return (null, ApiErrors.Bad("عکس فیش و مبلغ را بفرستید."));
+        if (ctx.Request.ContentLength > MaxUploadBytes) return (null, ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است."));
+        IFormCollection form;
+        try { form = await ctx.Request.ReadFormAsync(); }
+        catch (Exception e) when (e is InvalidDataException or BadHttpRequestException or IOException)
+        {
+            return (null, ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است."));
+        }
+        var file = form.Files.GetFile("receipt");
+        if (file == null || file.Length == 0) return (null, ApiErrors.Bad("عکس فیش واریزی را پیوست کنید."));
+        if (form.Files.Count > 1) return (null, ApiErrors.Bad("فقط یک عکس فیش بفرستید."));
+        if (file.Length > ReceiptStore.MaxBytes) return (null, ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است."));
+
+        await using var data = file.OpenReadStream();
+        var (bytes, ext, type, error) = await ReceiptStore.Read(data);
+        if (error != null) return (null, ApiErrors.Bad(error));
+        // The same photo can't pay off a debt twice (a rejected one may be sent again, e.g. with the right amount).
+        var sha = ReceiptStore.Hash(bytes!);
+        if (await db.PaymentClaims.AnyAsync(x => x.ReceiptSha256 == sha && (x.Status == ClaimStatus.Pending || x.Status == ClaimStatus.Approved)))
+            return (null, ApiErrors.Conflict("این عکس فیش قبلاً ثبت شده است؛ برای هر واریز عکس فیش همان واریز را بفرستید."));
+        return (new ReceiptPhoto(form, bytes!, ext!, type!), null);
+    }
 
     private static string Money(long amount, bool rial) => Currency.Format(amount, rial);
 

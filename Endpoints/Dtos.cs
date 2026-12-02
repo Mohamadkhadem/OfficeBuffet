@@ -14,7 +14,7 @@ public record PersonGroupRequest(string? Name, long DebtLimit = 0);
 public record MoveRequest(int Direction);
 public record OrderLine(int ItemId, int Quantity);
 public record OrderRequest(int PersonId, List<OrderLine> Lines, string? Note, string? Date = null);
-public record PaymentRequest(int PersonId, long Amount, string? Note, int? PaymentCardId = null);
+public record PaymentRequest(int PersonId, long Amount, string? Note, int? PaymentCardId = null, bool Cash = false);
 public record EditRequestLines(List<OrderLine> Lines);
 public record DriveStartRequest(string? Until, string? UntilLabel);
 public record SettlementRequest(int PersonId, string Until, string UntilLabel, string? Note);

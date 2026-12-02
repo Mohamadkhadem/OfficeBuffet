@@ -335,8 +335,31 @@ public static class AdminEndpoints
 
     private static void MapPayments(RouteGroupBuilder g)
     {
-        g.MapPost("/payments", async (PaymentRequest req, HttpContext ctx, AppDb db) =>
+        // A bank transfer comes as multipart/form-data with the receipt photo (receipt, personId, amount, cardId, note);
+        // only a cash payment may come without one, as JSON with "cash": true.
+        g.MapPost("/payments", async (HttpContext ctx, AppDb db, ReceiptStore store) =>
         {
+            PaymentRequest? req;
+            PaymentClaimEndpoints.ReceiptPhoto? photo = null;
+            if (ctx.Request.HasFormContentType)
+            {
+                var (read, error) = await PaymentClaimEndpoints.ReadReceiptForm(ctx, db);
+                if (error != null) return error;
+                photo = read!;
+                var f = photo.Form;
+                req = new PaymentRequest(
+                    int.TryParse(f["personId"], NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : 0,
+                    long.TryParse(f["amount"], NumberStyles.None, CultureInfo.InvariantCulture, out var a) ? a : 0,
+                    f["note"],
+                    int.TryParse(f["cardId"], NumberStyles.None, CultureInfo.InvariantCulture, out var cid) ? cid : null);
+            }
+            else
+            {
+                try { req = await ctx.Request.ReadFromJsonAsync<PaymentRequest>(); }
+                catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { req = null; }
+                if (req == null) return ApiErrors.Bad("اطلاعات پرداخت نامعتبر است.");
+                if (!req.Cash) return ApiErrors.Bad("عکس فیش واریزی را پیوست کنید؛ فقط پرداخت نقدی بدون فیش ثبت می‌شود.");
+            }
             var person = await db.People.FindAsync(req.PersonId);
             if (person == null) return ApiErrors.Bad("شخص انتخاب‌شده معتبر نیست.");
             if (req.Amount <= 0) return ApiErrors.Bad("مبلغ پرداخت باید بیشتر از صفر باشد.");
@@ -346,12 +369,24 @@ public static class AdminEndpoints
             var payment = new Payment
             {
                 PersonId = person.Id, Amount = req.Amount, PaymentCardId = req.PaymentCardId, Note = Clip(req.Note),
-                CreatedBy = ctx.User.Identity!.Name!,
+                CreatedBy = ctx.User.Identity!.Name!, IsCash = photo == null,
             };
             db.Payments.Add(payment);
+            if (photo != null)
+            {
+                // Kept as an approved receipt tied to the payment, so the photo shows wherever the payment does
+                // and the same photo can't be used again.
+                var saved = await store.Save(photo.Bytes, photo.Ext, photo.Type);
+                db.PaymentClaims.Add(new PaymentClaim
+                {
+                    PersonId = person.Id, Amount = req.Amount, PaymentCardId = req.PaymentCardId, Note = payment.Note,
+                    ReceiptFile = saved.File, ReceiptContentType = saved.ContentType, ReceiptBytes = saved.Bytes, ReceiptSha256 = saved.Sha256,
+                    Status = ClaimStatus.Approved, ReviewedAt = payment.CreatedAt, ReviewedBy = payment.CreatedBy, Payment = payment,
+                });
+            }
             await db.SaveChangesAsync();
             return Results.Ok(new { payment.Id });
-        });
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(PaymentClaimEndpoints.MaxUploadBytes));
 
         g.MapPost("/payments/{id:int}/void", async (int id, VoidRequest req, HttpContext ctx, AppDb db) =>
         {

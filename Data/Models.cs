@@ -192,6 +192,8 @@ public class Payment
     public int? PaymentCardId { get; set; }
     public PaymentCard? PaymentCard { get; set; }
     public string? Note { get; set; }
+    /// <summary>Paid in cash, so there is no receipt photo. Other payments come with one (from 1.7.0).</summary>
+    public bool IsCash { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public string CreatedBy { get; set; } = "";
     public DateTime? VoidedAt { get; set; }

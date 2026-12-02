@@ -297,12 +297,13 @@ main { max-width: 860px; margin: 0 auto; padding: var(--s-4); }
   padding: var(--s-1); margin-block-end: var(--s-4);
   background: var(--surface-2); border-radius: var(--r-md);
 }
-.segmented a {
+.segmented button { background: none; border: 0; font: inherit; cursor: pointer; }
+.segmented a, .segmented button {
   display: flex; align-items: center; justify-content: center; gap: var(--s-2);
   min-height: var(--control-sm); border-radius: var(--r-sm);
   color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-medium);
 }
-.segmented a.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }
+.segmented a.active, .segmented button.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-1); }
 .segmented .n { font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 /* a "new / edit" form inside a list card, opened by its "+ … جدید" button */
 .sub-form { padding-block-start: var(--s-4); border-block-start: 1px solid var(--border); }
@@ -438,6 +439,19 @@ button.pay-card:hover { border-color: var(--primary); }
 .card-balance { font-size: var(--fs-sm); white-space: nowrap; }
 
 /* ---------- menu sections & item tiles ---------- */
+/* Menu accordion: each category opens and closes on its title. */
+.menu-section + .menu-section { border-block-start: 1px solid var(--border); }
+.cat-toggle {
+  inline-size: 100%; margin: 0; padding-block: var(--s-3); padding-inline: 0;
+  background: none; border: 0; cursor: pointer; text-align: start; font: inherit;
+  font-size: var(--fs-md); font-weight: var(--fw-bold); color: var(--text);
+}
+.menu-section:first-of-type .cat-toggle { margin-block-start: 0; }
+.cat-toggle .cat-count { margin-inline-start: auto; color: var(--muted); font-size: var(--fs-xs); font-weight: var(--fw-regular); }
+.cat-toggle .chev { display: inline-flex; color: var(--muted); transition: transform .2s; }
+.menu-section:not(.collapsed) .cat-toggle .chev { transform: rotate(180deg); }
+.menu-section.collapsed .items-grid { display: none; }
+.menu-section:not(.collapsed) .items-grid { padding-block-end: var(--s-3); }
 .menu-section .closed-note { display: none; }
 .menu-section.closed .closed-note { display: inline-flex; }
 .menu-section.closed .items-grid { opacity: .45; filter: grayscale(1); }

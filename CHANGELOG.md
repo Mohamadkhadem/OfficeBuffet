@@ -4,6 +4,16 @@ All notable changes to OfficeBuffet are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). The version lives in `OfficeBuffet.csproj` (`<Version>`).
 
+## [1.7.0] - 2026-12-02
+
+### Changed
+- A payment the manager records needs a photo of the bank receipt, unless «نقدی» (cash) is chosen; the server
+  refuses a non-cash payment without one. The photo is kept with the payment («مشاهده فیش» in the history), the
+  same photo can't be used twice, and cash payments are marked «نقدی». Payments recorded before stay as they are.
+- Colleague's request page: two tabs, «منو» and «درخواست‌های من» (with the pending count), switched in place so
+  the cart is kept; after sending, it opens «درخواست‌های من». Menu categories open and close on their title
+  (accordion); the first one open right now starts open, and a closed category shows how many are picked from it.
+
 ## [1.6.0] - 2026-11-23
 
 ### Added
@@ -166,6 +176,7 @@ First public release.
 - Self-contained Windows build; Windows service scripts and IIS `web.config` included.
 - `tools/new-certificate.ps1` to create a private CA and HTTPS certificate for the office network.
 
+[1.7.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.7.0
 [1.6.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.5.0
 [1.4.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.4.0

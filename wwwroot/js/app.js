@@ -342,7 +342,8 @@ function entryHtml(e, { showPerson = true, canVoid = false } = {}) {
   const isOrder = e.kind === 'order';
   if (e.kind === 'settlement') return settlementHtml(e, { showPerson, canVoid });
   const settledBadge = e.settled && !voided ? ' <span class="badge off">تسویه‌شده</span>' : '';
-  const title = (isOrder ? `<span class="qty-badge">${fa(e.quantity)}</span>${esc(e.itemName)}` : 'پرداخت') + settledBadge;
+  const title = (isOrder ? `<span class="qty-badge">${fa(e.quantity)}</span>${esc(e.itemName)}`
+    : `پرداخت${e.isCash ? ` <span class="badge zero">${ic('banknote', 'sm')}نقدی</span>` : ''}`) + settledBadge;
   const sub = metaHtml([
     showPerson ? `<b>${esc(e.personName)}</b>` : null,
     fmtDT(e.createdAt),
@@ -1154,6 +1155,23 @@ async function viewPayments(preselectId, alive) {
         <div class="card">
           <div class="card-head"><h2>ثبت پرداخت</h2></div>
           <form class="form" id="pay">
+            <div class="chips tight wrap" id="pay-method">
+              <label class="chip active"><input type="radio" name="method" value="transfer" checked hidden>${ic('image', 'sm')}واریز با فیش</label>
+              <label class="chip"><input type="radio" name="method" value="cash" hidden>${ic('banknote', 'sm')}نقدی</label>
+            </div>
+            <div id="pay-photo">
+              <input type="file" id="pay-receipt-input" accept="image/*" hidden>
+              <button type="button" class="receipt-drop" id="pay-receipt-pick">
+                <span class="em-icon">${ic('image')}</span>
+                <b>عکس فیش واریزی (اجباری)</b>
+                <span class="hint">بدون عکس فیش، فقط پرداخت نقدی ثبت می‌شود</span>
+              </button>
+              <div class="receipt-preview" id="pay-receipt-preview" hidden>
+                <img id="pay-receipt-thumb" alt="پیش‌نمایش فیش">
+                <div class="grow"><b>فیش آماده است</b><div class="hint" id="pay-receipt-size"></div></div>
+                <button type="button" class="btn ghost small" id="pay-receipt-change">تغییر عکس</button>
+              </div>
+            </div>
             <label>مبلغ (${unitName()})<input name="amount" id="amount" inputmode="numeric" data-amount required autocomplete="off"><span class="hint"></span></label>
             ${cards.length ? `<label>به کدام کارت؟
               <select name="cardId" id="pay-card">
@@ -1264,13 +1282,57 @@ async function viewPayments(preselectId, alive) {
   });
   bindAmountHints(view);
 
+  // Receipt photo for a transfer; a cash payment is the only one recorded without it (the server checks too).
+  let payPhoto = null;
+  const isCash = () => $('#pay').elements.method.value === 'cash';
+  const payPick = $('#pay-receipt-pick');
+  const payInput = $('#pay-receipt-input');
+  $('#pay-method').onchange = () => {
+    $('#pay-method').querySelectorAll('.chip').forEach((c) => c.classList.toggle('active', c.querySelector('input').checked));
+    $('#pay-photo').hidden = isCash();
+  };
+  const showPayPhoto = async (file) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { toast('فقط عکس قابل قبول است.', true); return; }
+    payPick.disabled = true;
+    try {
+      const blob = await compressImage(file);
+      if (blob.size > MAX_RECEIPT_BYTES) throw new Error('حجم عکس بیشتر از ۳ مگابایت است؛ عکس دیگری انتخاب کنید.');
+      payPhoto = blob;
+      const thumb = $('#pay-receipt-thumb');
+      if (thumb.src) URL.revokeObjectURL(thumb.src);
+      thumb.src = URL.createObjectURL(blob);
+      $('#pay-receipt-size').textContent = kb(blob.size);
+      payPick.hidden = true;
+      $('#pay-receipt-preview').hidden = false;
+    } catch (err) { toast(err.message, true); }
+    finally { payPick.disabled = false; }
+  };
+  payInput.onchange = () => { showPayPhoto(payInput.files[0]); payInput.value = ''; };
+  payPick.onclick = () => payInput.click();
+  $('#pay-receipt-change').onclick = () => payInput.click();
+  payPick.ondragover = (e) => { e.preventDefault(); payPick.classList.add('over'); };
+  payPick.ondragleave = () => payPick.classList.remove('over');
+  payPick.ondrop = (e) => { e.preventDefault(); payPick.classList.remove('over'); showPayPhoto(e.dataTransfer.files[0]); };
+
   onSubmit($('#pay'), async (fd) => {
     if (!personId()) throw new Error('ابتدا شخص را انتخاب کنید.');
     const amount = parseAmount(fd.get('amount'));
     if (!(amount > 0)) throw new Error('مبلغ معتبر وارد کنید.');
     const paymentCardId = fd.get('cardId') ? Number(fd.get('cardId')) : null;
-    await api('/api/admin/payments', { method: 'POST', body: { personId: personId(), amount, note: fd.get('note'), paymentCardId } });
-    toast('پرداخت ثبت شد.');
+    if (isCash()) {
+      await api('/api/admin/payments', { method: 'POST', body: { personId: personId(), amount, note: fd.get('note'), paymentCardId, cash: true } });
+    } else {
+      if (!payPhoto) throw new Error('عکس فیش واریزی را پیوست کنید؛ برای پرداخت بدون فیش «نقدی» را انتخاب کنید.');
+      const body = new FormData();
+      body.append('receipt', payPhoto, 'receipt.jpg');
+      body.append('personId', String(personId()));
+      body.append('amount', String(amount));
+      if (paymentCardId) body.append('cardId', String(paymentCardId));
+      if (fd.get('note')) body.append('note', fd.get('note'));
+      await api('/api/admin/payments', { method: 'POST', body });
+    }
+    toast(isCash() ? 'پرداخت نقدی ثبت شد.' : 'پرداخت با فیش ثبت شد.');
     reopen();
   });
 
@@ -2290,7 +2352,7 @@ const linesHtml = (lines, big = false) => `<div class="lines${big ? ' big' : ''}
 const statusBadge = (s) => `<span class="badge ${REQUEST_STATUS[s][1]}">${REQUEST_STATUS[s][0]}</span>`;
 
 /** Employee page: the price list doubles as a request form ("I'd like a coffee"). */
-async function viewPrices(_, alive) {
+async function viewPrices(arg, alive) {
   const [{ now: serverNow, menu }, balance] = await Promise.all([api('/api/report/prices'), api('/api/report/balance')]);
   if (!alive()) return;
   const items = menu.flatMap((s) => s.items);
@@ -2315,21 +2377,60 @@ async function viewPrices(_, alive) {
     ${driveBannerHtml(balance)}
     ${blocked && balance.cards.length ? `<div class="card">${balanceBreakdownHtml(balance, { copy: true })}</div>` : ''}
     <div class="card" id="push" hidden></div>
-    <div class="card">
+    <nav class="segmented page-tabs" aria-label="منو و درخواست‌ها">
+      <button type="button" data-tab="menu">${ic('coffee', 'sm')}منو</button>
+      <button type="button" data-tab="mine">${ic('inbox', 'sm')}درخواست‌های من <span class="n" id="mine-count"></span></button>
+    </nav>
+    <div class="card" data-pane="menu">
       ${items.length ? `
-        <p class="card-intro">تعداد را انتخاب کنید و «ارسال درخواست» را بزنید تا مسئول بوفه باخبر شود.</p>
+        <p class="card-intro">روی هر دسته بزنید تا باز یا بسته شود. تعداد را انتخاب کنید و «ارسال درخواست» را بزنید تا مسئول بوفه باخبر شود.</p>
         ${menu.map(({ category: c, items: list }, n) => `
-          <section class="menu-section" data-section="${n}">
-          <div class="cat-title">${esc(c.name)}
+          <section class="menu-section collapsed" data-section="${n}">
+          <button type="button" class="cat-title cat-toggle" data-toggle-section="${n}" aria-expanded="false">
+            <span class="cat-name">${esc(c.name)}</span>
             ${c.startTime ? `<span class="badge wait">${ic('clock')}${hhmm(c.startTime)} تا ${hhmm(c.endTime)}</span>` : ''}
             <span class="closed-note badge debt">بسته است؛ سفارش از ساعت ${hhmm(c.startTime)}</span>
-          </div>
+            <span class="badge credit picked" hidden></span>
+            <span class="cat-count">${fa(list.length)} قلم</span>
+            <span class="chev">${ic('chevron-down', 'sm')}</span>
+          </button>
           <div class="items-grid">${list.map(itemTileHtml).join('')}</div>
           </section>`).join('')}
         <label class="note-field">توضیح (اختیاری)<input id="note" maxlength="200" placeholder="مثلاً کم‌شیرین، اتاق ۲۰۳"></label>
         ${orderBarHtml('ارسال درخواست')}` : emptyHtml('coffee', 'هنوز کالایی در منو نیست.')}
     </div>
-    <div class="card"><div class="card-head"><h2>درخواست‌های من</h2></div><div class="list" id="mine"></div></div>`;
+    <div class="card" data-pane="mine" hidden><div class="card-head"><h2>درخواست‌های من</h2></div><div class="list" id="mine"></div></div>`;
+
+  // Two tabs on one page, switched in place so the cart survives; the address follows (#/prices/mine).
+  const showTab = (name) => {
+    view.querySelectorAll('[data-tab]').forEach((b) => {
+      const on = b.dataset.tab === name;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    view.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name; });
+    history.replaceState(null, '', name === 'mine' ? '#/prices/mine' : '#/prices');
+  };
+  showTab(arg === 'mine' ? 'mine' : 'menu');
+
+  // Accordion: a category opens and closes on its title. The first one that is open right now starts open.
+  const toggleSection = (n, open) => {
+    const sec = view.querySelector(`[data-section="${n}"]`);
+    if (!sec) return;
+    const willOpen = open ?? sec.classList.contains('collapsed');
+    sec.classList.toggle('collapsed', !willOpen);
+    sec.querySelector('[data-toggle-section]').setAttribute('aria-expanded', String(willOpen));
+  };
+  // How many are picked in each category, on its title, so a closed category still shows what's in the cart.
+  const updatePicked = () => {
+    menu.forEach(({ items: list }, n) => {
+      const count = sum(list, (i) => cart.get(i.id) || 0);
+      const badge = view.querySelector(`[data-section="${n}"] .picked`);
+      if (!badge) return;
+      badge.hidden = !count;
+      badge.textContent = count ? `${fa(count)} انتخاب` : '';
+    });
+  };
 
   const updateBar = () => {
     const lines = [...cart.entries()].filter(([, q]) => q > 0);
@@ -2339,6 +2440,7 @@ async function viewPrices(_, alive) {
     $('#submit').disabled = count === 0 || blocked;
     if (blocked) $('#submit').textContent = 'اول تسویه کنید';
     $('#clear-cart').hidden = count === 0;
+    updatePicked();
   };
   const clearCart = () => {
     [...cart.keys()].forEach((id) => setQty(id, 0));
@@ -2366,6 +2468,8 @@ async function viewPrices(_, alive) {
   };
   if (items.length) {
     refreshOpenSections();
+    const first = menu.findIndex(({ category: c }) => isOpen(c));
+    toggleSection(first >= 0 ? first : 0, true);
     const hours = setInterval(() => (alive() ? refreshOpenSections() : clearInterval(hours)), 30000);
   }
 
@@ -2384,6 +2488,8 @@ async function viewPrices(_, alive) {
         answered.some((r) => r.status === 'rejected'));
       beep();
     }
+    const pendingCount = mine.filter((r) => r.status === 'pending').length;
+    $('#mine-count').textContent = pendingCount ? fa(pendingCount) : '';
     $('#mine').innerHTML = mine.length ? mine.map((r) => `
       <div class="list-row request-row">
         <div class="grow">
@@ -2415,6 +2521,10 @@ async function viewPrices(_, alive) {
   const ticker = setInterval(() => (alive() ? tickReminders() : clearInterval(ticker)), 1000);
 
   view.addEventListener('click', async (e) => {
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) return showTab(tabBtn.dataset.tab);
+    const head = e.target.closest('[data-toggle-section]');
+    if (head) return toggleSection(head.dataset.toggleSection);
     const tile = e.target.closest('[data-item]');
     if (tile) {
       const id = Number(tile.dataset.item);
@@ -2458,7 +2568,8 @@ async function viewPrices(_, alive) {
         await api('/api/requests', { method: 'POST', body: { lines, note: $('#note').value } });
         toast('درخواست شما برای مسئول بوفه فرستاده شد.');
         clearCart();
-        renderMine();
+        await renderMine();
+        showTab('mine');
       } catch (err) {
         toast(err.message, true);
         updateBar();

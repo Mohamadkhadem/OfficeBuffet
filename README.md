@@ -79,8 +79,8 @@ which is checked against its check digit. It runs entirely on your own server in
   Rejecting asks for a reason that the colleague will see.
 - **Alerts:** push notifications on the manager's phone even when the app is closed, plus a distinctive chime
   and vibration while it is open.
-- **Payments and settlements:** record payments and see every balance. Settle a person's account *up to a
-  date*, for example the end of the month.
+- **Payments and settlements:** record payments (with a photo of the bank receipt, or marked as cash) and see
+  every balance. Settle a person's account *up to a date*, for example the end of the month.
 - **Reports** for today, yesterday, this week, this month, last month or all time, per person or for everyone.
 - **Excel / CSV import** of items and people with column mapping and a preview. Nothing is duplicated
   (Arabic ي/ك and Persian ی/ک are treated as the same letter) and existing prices are updated. Invalid or
@@ -226,7 +226,7 @@ Everything lives in the data folder (`App_Data` by default):
 | File | Contents | If lost |
 |---|---|---|
 | `officebuffet.db` | All business data | Restore from backup |
-| `receipts/` | Receipt photos colleagues upload with a payment (files, not in the database) | Payments stay; their photos can't be viewed |
+| `receipts/` | Receipt photos of payments (files, not in the database) | Payments stay; their photos can't be viewed |
 | `keys/` | Keys that encrypt login cookies | Everyone has to sign in again |
 | `vapid.json` | Web Push key pair | Notifications must be turned on again on each device |
 
