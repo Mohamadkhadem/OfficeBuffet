@@ -116,6 +116,9 @@ public class Item
     /// <summary>Price in Toman.</summary>
     public long Price { get; set; }
     public bool IsActive { get; set; } = true;
+    /// <summary>Photo shown in the menu: a file in the "item-images" folder next to the database (see ItemImageStore); null = none.</summary>
+    public string? ImageFile { get; set; }
+    public string? ImageContentType { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

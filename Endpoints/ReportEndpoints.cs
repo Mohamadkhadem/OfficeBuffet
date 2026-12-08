@@ -124,14 +124,14 @@ public static class ReportEndpoints
             var menu = categories.Where(c => !isEmployee || c.IsFor(groupId))
                 .Select(c => new { category = MenuEndpoints.Dto(c), items = items.Where(i => i.CategoryId == c.Id).ToList() })
                 .Where(x => x.items.Count > 0)
-                .Select(x => (object)new { x.category, items = x.items.Select(i => new { i.Id, i.Name, i.Price }) })
+                .Select(x => (object)new { x.category, items = x.items.Select(i => new { i.Id, i.Name, i.Price, imageUrl = AdminEndpoints.ItemImageUrl(i.Id, i.ImageFile) }) })
                 .ToList();
             var other = items.Where(i => i.CategoryId == null).ToList();
             if (other.Count > 0)
                 menu.Add(new
                 {
                     category = new { id = (int?)null, name = "سایر", startTime = (string?)null, endTime = (string?)null, expandFrom = (string?)null, expandUntil = (string?)null, open = true },
-                    items = other.Select(i => new { i.Id, i.Name, i.Price }),
+                    items = other.Select(i => new { i.Id, i.Name, i.Price, imageUrl = AdminEndpoints.ItemImageUrl(i.Id, i.ImageFile) }),
                 });
             return new { now = MenuEndpoints.Hhmm(MenuEndpoints.Now()), menu };
         });

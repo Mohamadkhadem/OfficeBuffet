@@ -20,6 +20,21 @@ public static class AdminEndpoints
     public static void MapAdmin(this IEndpointRouteBuilder app)
     {
         var g = app.MapGroup("/api/admin").RequireAuthorization(Roles.Admin);
+
+        // An item's photo, for anyone signed in (the menu). The address carries the file's name, so it never changes
+        // under that address and the browser may keep it.
+        app.MapGet("/api/items/{id:int}/image", async (int id, HttpContext ctx, AppDb db, ItemImageStore store) =>
+        {
+            var item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == id);
+            if (item?.ImageFile == null) return ApiErrors.NotFound("عکسی برای این کالا نیست.");
+            var path = store.FullPath(item.ImageFile);
+            if (!File.Exists(path)) return ApiErrors.NotFound("فایل عکس پیدا نشد.");
+            ctx.Response.Headers.CacheControl = "private, max-age=31536000, immutable";
+            ctx.Response.Headers.XContentTypeOptions = "nosniff";
+            ctx.Response.Headers.ContentSecurityPolicy = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
+            return Results.File(path, item.ImageContentType ?? "image/jpeg");
+        }).RequireAuthorization();
+
         MapItems(g);
         MapPeople(g);
         MapOrders(g);
@@ -128,9 +143,51 @@ public static class AdminEndpoints
         var sup = g.MapGroup("").RequireAuthorization(Roles.Supervisor);
         // Items in menu order (category order, then name); uncategorized ("سایر") last.
         g.MapGet("/items", async (AppDb db) =>
-            await db.Items.OrderBy(i => i.Category == null).ThenBy(i => i.Category!.SortOrder).ThenBy(i => i.Name)
-                .Select(i => new { i.Id, i.Name, i.CategoryId, category = i.Category!.Name, i.Price, i.IsActive })
-                .ToListAsync());
+        {
+            var list = await db.Items.OrderBy(i => i.Category == null).ThenBy(i => i.Category!.SortOrder).ThenBy(i => i.Name)
+                .Select(i => new { i.Id, i.Name, i.CategoryId, category = i.Category!.Name, i.Price, i.IsActive, i.ImageFile })
+                .ToListAsync();
+            return list.Select(i => new { i.Id, i.Name, i.CategoryId, i.category, i.Price, i.IsActive, imageUrl = ItemImageUrl(i.Id, i.ImageFile) });
+        });
+
+        // The item's photo (multipart, field "image"); replaces the one it had. The browser has already shrunk it.
+        sup.MapPut("/items/{id:int}/image", async (int id, HttpContext ctx, AppDb db, ItemImageStore store) =>
+        {
+            var item = await db.Items.FindAsync(id);
+            if (item == null) return ApiErrors.NotFound("کالا پیدا نشد.");
+            if (!ctx.Request.HasFormContentType) return ApiErrors.Bad("عکس کالا را انتخاب کنید.");
+            IFormCollection form;
+            try { form = await ctx.Request.ReadFormAsync(); }
+            catch (Exception e) when (e is InvalidDataException or BadHttpRequestException or IOException)
+            {
+                return ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است.");
+            }
+            var file = form.Files.GetFile("image");
+            if (file == null || file.Length == 0) return ApiErrors.Bad("عکس کالا را انتخاب کنید.");
+            if (file.Length > ReceiptStore.MaxBytes) return ApiErrors.Bad("حجم عکس حداکثر ۳ مگابایت است.");
+            await using var data = file.OpenReadStream();
+            var (bytes, ext, type, error) = await ReceiptStore.Read(data);
+            if (error != null) return ApiErrors.Bad(error);
+            var saved = await store.Save(bytes!, ext!, type!);
+            var old = item.ImageFile;
+            item.ImageFile = saved.File;
+            item.ImageContentType = saved.ContentType;
+            await db.SaveChangesAsync();
+            if (old != null) store.Delete(old);
+            return Results.Ok(new { imageUrl = ItemImageUrl(item.Id, item.ImageFile) });
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(PaymentClaimEndpoints.MaxUploadBytes));
+
+        sup.MapDelete("/items/{id:int}/image", async (int id, AppDb db, ItemImageStore store) =>
+        {
+            var item = await db.Items.FindAsync(id);
+            if (item == null) return ApiErrors.NotFound("کالا پیدا نشد.");
+            var old = item.ImageFile;
+            item.ImageFile = null;
+            item.ImageContentType = null;
+            await db.SaveChangesAsync();
+            if (old != null) store.Delete(old);
+            return Results.Ok();
+        });
 
         sup.MapPost("/items", async (ItemRequest req, AppDb db) =>
         {
@@ -157,7 +214,7 @@ public static class AdminEndpoints
             return Results.Ok(new { item.Id });
         });
 
-        sup.MapDelete("/items/{id:int}", async (int id, AppDb db) =>
+        sup.MapDelete("/items/{id:int}", async (int id, AppDb db, ItemImageStore store) =>
         {
             var item = await db.Items.FindAsync(id);
             if (item == null) return ApiErrors.NotFound("کالا پیدا نشد.");
@@ -165,9 +222,17 @@ public static class AdminEndpoints
                 return ApiErrors.Conflict("این کالا در سفارش‌ها استفاده شده و قابل حذف نیست؛ به‌جای حذف، غیرفعالش کنید.");
             db.Items.Remove(item);
             await db.SaveChangesAsync();
+            if (item.ImageFile != null) store.Delete(item.ImageFile);
             return Results.Ok();
         });
     }
+
+    /// <summary>
+    /// Address of an item's photo, or null. The file name is in it (a new photo gets a new random name), so the
+    /// browser may keep a photo for good and still sees a replacement at once.
+    /// </summary>
+    public static string? ItemImageUrl(int id, string? file) =>
+        file == null ? null : $"/api/items/{id}/image?v={Path.GetFileNameWithoutExtension(file)[..12]}";
 
     private static async Task<string?> ValidateItem(ItemRequest req, int? id, AppDb db)
     {

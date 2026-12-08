@@ -317,6 +317,26 @@ const itemTileHtml = (i) => `
     </div>
   </div>`;
 
+/** An item's photo, or the same placeholder for every item without one. */
+const itemPhotoHtml = (i, cls = '') => i.imageUrl
+  ? `<span class="item-photo ${cls}"><img src="${esc(i.imageUrl)}" alt="" loading="lazy" decoding="async"></span>`
+  : `<span class="item-photo placeholder ${cls}" aria-hidden="true">${ic('cloche')}</span>`;
+
+/** Colleague's menu: one product per row, photo first (right), name and price, then the stepper. */
+const itemRowHtml = (i) => `
+  <div class="item-row" data-item="${i.id}">
+    ${itemPhotoHtml(i)}
+    <div class="grow">
+      <div class="name">${esc(i.name)}</div>
+      <div class="price">${priceHtml(i.price)}</div>
+    </div>
+    <div class="stepper">
+      <button type="button" data-step="-1" aria-label="کم کردن">${ic('minus')}</button>
+      <span class="qty">۰</span>
+      <button type="button" class="plus" data-step="1" aria-label="اضافه کردن">${ic('plus')}</button>
+    </div>
+  </div>`;
+
 /** Sticky cart bar under a menu: count and total, "empty the cart", and the main action. */
 const orderBarHtml = (submitText) => `
   <div class="order-bar">
@@ -1705,6 +1725,18 @@ async function viewItems(arg, alive) {
           </label>
           <label>قیمت (${unitName()})<input name="price" inputmode="numeric" data-amount required autocomplete="off"><span class="hint"></span></label>
         </div>
+        <div class="field-label">عکس کالا (اختیاری)</div>
+        <div class="item-photo-field">
+          <span id="item-photo-preview"></span>
+          <div class="grow">
+            <div class="actions">
+              <button type="button" class="btn secondary small" id="item-photo-pick">${ic('image')}انتخاب عکس</button>
+              <button type="button" class="btn link danger small" id="item-photo-remove" hidden>${ic('trash')}حذف عکس</button>
+            </div>
+            <div class="hint">در منوی همکاران کنار نام کالا نمایش داده می‌شود. بدون عکس، تصویر پیش‌فرض می‌آید.</div>
+          </div>
+          <input type="file" id="item-photo-input" accept="image/*" hidden>
+        </div>
         <label class="check" id="active-wrap" hidden><input type="checkbox" name="isActive" checked> فعال (در صفحه‌ی ثبت سفارش نمایش داده شود)</label>
         <div class="row-end">
           <button type="button" class="btn ghost" id="cancel">انصراف</button>
@@ -1719,6 +1751,7 @@ async function viewItems(arg, alive) {
         <div class="list">
           ${list.map((i) => `
             <div class="list-row">
+              ${itemPhotoHtml(i, 'sm')}
               <div class="grow"><div class="title">${esc(i.name)} ${i.isActive ? '' : '<span class="badge off">غیرفعال</span>'}</div></div>
               <div class="amount">${priceHtml(i.price)}</div>
               ${rowActionsHtml('', i.id)}
@@ -1730,8 +1763,18 @@ async function viewItems(arg, alive) {
   const fields = form.elements;
   bindAmountHints(view);
   let editingId = null;
+  // Photo in the form: the one saved (url), a new one picked (blob), or removed.
+  let photo = { url: null, blob: null, removed: false };
+  const showPhoto = () => {
+    const url = photo.blob ? URL.createObjectURL(photo.blob) : photo.removed ? null : photo.url;
+    $('#item-photo-preview').innerHTML = itemPhotoHtml({ imageUrl: url }, 'lg');
+    $('#item-photo-remove').hidden = !url;
+    $('#item-photo-pick').lastChild.textContent = url ? 'تغییر عکس' : 'انتخاب عکس';
+  };
   const setEditing = (item, open = true) => {
     editingId = item?.id ?? null;
+    photo = { url: item?.imageUrl ?? null, blob: null, removed: false };
+    showPhoto();
     form.reset();
     if (item) {
       fields.name.value = item.name;
@@ -1747,6 +1790,20 @@ async function viewItems(arg, alive) {
   };
 
   $('#cancel').addEventListener('click', () => setEditing(null, false));
+  $('#item-photo-pick').onclick = () => $('#item-photo-input').click();
+  $('#item-photo-remove').onclick = () => { photo.blob = null; photo.removed = true; showPhoto(); };
+  $('#item-photo-input').onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) return toast('فقط عکس قابل قبول است.', true);
+    try {
+      // A menu thumbnail: 600px is plenty and keeps the menu light on phones.
+      photo.blob = await compressImage(file, 600, 0.82);
+      photo.removed = false;
+      showPhoto();
+    } catch (err) { toast(err.message, true); }
+  };
   view.addEventListener('click', async (e) => {
     if (e.target.closest('[data-new]')) return setEditing(null);
     const edit = e.target.closest('[data-edit]');
@@ -1764,7 +1821,21 @@ async function viewItems(arg, alive) {
     if (Number.isNaN(price)) throw new Error('قیمت معتبر وارد کنید.');
     const categoryId = fd.get('categoryId') ? Number(fd.get('categoryId')) : null;
     const body = { name: fd.get('name'), categoryId, price, isActive: editingId ? fd.get('isActive') === 'on' : true };
-    await api(editingId ? `/api/admin/items/${editingId}` : '/api/admin/items', { method: editingId ? 'PUT' : 'POST', body });
+    const saved = await api(editingId ? `/api/admin/items/${editingId}` : '/api/admin/items', { method: editingId ? 'PUT' : 'POST', body });
+    const id = editingId ?? saved.id;
+    try {
+      if (photo.blob) {
+        const fdPhoto = new FormData();
+        fdPhoto.append('image', photo.blob, 'item.jpg');
+        await api(`/api/admin/items/${id}/image`, { method: 'PUT', body: fdPhoto });
+      } else if (photo.removed && photo.url) {
+        await api(`/api/admin/items/${id}/image`, { method: 'DELETE' });
+      }
+    } catch (err) {
+      toast(`کالا ذخیره شد ولی عکس نه: ${err.message}`, true);
+      route();
+      return;
+    }
     toast(editingId ? 'ذخیره شد.' : 'کالا اضافه شد.');
     route();
   });
@@ -2408,7 +2479,7 @@ async function viewPrices(arg, alive) {
             <span class="cat-count">${fa(list.length)} قلم</span>
             <span class="chev">${ic('chevron-down', 'sm')}</span>
           </button>
-          <div class="items-grid">${list.map(itemTileHtml).join('')}</div>
+          <div class="item-rows">${list.map(itemRowHtml).join('')}</div>
           </section>`).join('')}
         <label class="note-field">توضیح (اختیاری)<input id="note" maxlength="200" placeholder="مثلاً کم‌شیرین، اتاق ۲۰۳"></label>
         ${orderBarHtml('ارسال درخواست')}` : emptyHtml('coffee', 'هنوز کالایی در منو نیست.')}

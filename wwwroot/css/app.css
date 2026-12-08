@@ -478,6 +478,36 @@ button.pay-card:hover { border-color: var(--primary); }
 .stepper button.plus { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .stepper .qty { font-weight: var(--fw-bold); min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; }
 
+/* Colleague's menu: one product per row — photo, name and price, stepper. */
+.item-rows { display: grid; gap: var(--s-2); }
+@media (min-width: 900px) { .item-rows { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.item-row {
+  display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md);
+  cursor: pointer; user-select: none;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.item-row:hover { border-color: color-mix(in srgb, var(--primary) 50%, var(--border)); }
+.item-row.selected { border-color: var(--primary); background: var(--primary-soft); box-shadow: inset 0 0 0 1px var(--primary); }
+.item-row .grow { flex: 1; min-width: 0; }
+.item-row .name { font-weight: var(--fw-medium); line-height: 1.5; }
+.item-row .price { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; margin-block-start: 2px; }
+.item-row .stepper { margin: 0; gap: var(--s-2); flex: none; }
+.menu-section.closed .item-rows { opacity: .45; filter: grayscale(1); }
+
+/* Item photo, or the shared placeholder (a serving dish) for items without one. */
+.item-photo {
+  flex: none; inline-size: 64px; block-size: 64px; border-radius: var(--r-md); overflow: hidden;
+  display: grid; place-items: center; background: var(--surface-2);
+}
+.item-photo img { inline-size: 100%; block-size: 100%; object-fit: cover; display: block; }
+.item-photo.placeholder { color: var(--primary); background: var(--primary-soft); }
+.item-photo.placeholder svg { inline-size: 55%; block-size: 55%; }
+.item-photo.sm { inline-size: 40px; block-size: 40px; border-radius: var(--r-sm); }
+.item-photo.lg { inline-size: 88px; block-size: 88px; }
+.item-photo-field { display: flex; align-items: center; gap: var(--s-3); }
+.item-photo-field .actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-block-end: var(--s-1); }
+
 /* ---------- forms ---------- */
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
 /* Fields never push a narrow screen sideways (a long option in a select, large phone text). */

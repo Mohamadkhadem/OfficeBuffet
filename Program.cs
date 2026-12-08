@@ -78,6 +78,8 @@ builder.Services.AddSingleton(sp => new WebPush(
 builder.Services.AddSingleton<LoginGuard>(); // failed-login counters (see AuthEndpoints)
 // Receipt photos for payments employees report; files next to the database, not inside it.
 builder.Services.AddSingleton(new ReceiptStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "receipts")));
+// Menu item photos, the same way, in their own folder.
+builder.Services.AddSingleton(new ItemImageStore(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "item-images")));
 
 builder.Services.AddRateLimiter(o =>
 {

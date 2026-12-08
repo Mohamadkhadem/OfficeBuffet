@@ -4,6 +4,17 @@ All notable changes to OfficeBuffet are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/). The version lives in `OfficeBuffet.csproj` (`<Version>`).
 
+## [1.8.0] - 2026-12-07
+
+### Added
+- Item photos: the supervisor can upload a photo for each item (Items → edit, «عکس کالا»); the browser shrinks it
+  to about 600px first. Photos are files in an `item-images` folder next to the database, so back it up with the
+  database. Items without a photo show one shared placeholder picture.
+
+### Changed
+- Colleague's menu: one product per row, with the photo, the name and price, and the count buttons; two columns on
+  wide screens. The manager's order screen keeps its compact tiles.
+
 ## [1.7.0] - 2026-12-02
 
 ### Added
@@ -183,6 +194,7 @@ First public release.
 - Self-contained Windows build; Windows service scripts and IIS `web.config` included.
 - `tools/new-certificate.ps1` to create a private CA and HTTPS certificate for the office network.
 
+[1.8.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.8.0
 [1.7.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.7.0
 [1.6.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.6.0
 [1.5.0]: https://github.com/Mohamadkhadem/OfficeBuffet/releases/tag/v1.5.0

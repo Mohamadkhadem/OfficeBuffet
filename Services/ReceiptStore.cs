@@ -119,3 +119,6 @@ public class ReceiptStore(string root)
         return chunk.SequenceEqual("VP8 "u8) || chunk.SequenceEqual("VP8L"u8) || chunk.SequenceEqual("VP8X"u8);
     }
 }
+
+/// <summary>Menu item photos: the same checks and layout as receipts, in their own "item-images" folder.</summary>
+public sealed class ItemImageStore(string root) : ReceiptStore(root);

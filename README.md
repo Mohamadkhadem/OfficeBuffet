@@ -227,6 +227,7 @@ Everything lives in the data folder (`App_Data` by default):
 |---|---|---|
 | `officebuffet.db` | All business data | Restore from backup |
 | `receipts/` | Receipt photos of payments (files, not in the database) | Payments stay; their photos can't be viewed |
+| `item-images/` | Menu item photos | Items show the placeholder picture until photos are added again |
 | `keys/` | Keys that encrypt login cookies | Everyone has to sign in again |
 | `vapid.json` | Web Push key pair | Notifications must be turned on again on each device |
 

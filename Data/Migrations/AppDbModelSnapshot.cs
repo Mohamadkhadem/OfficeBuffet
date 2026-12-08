@@ -110,6 +110,12 @@ namespace OfficeBuffet.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ImageContentType")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ImageFile")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("INTEGER");
 
